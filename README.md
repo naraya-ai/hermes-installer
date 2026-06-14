@@ -38,11 +38,23 @@ update `INSTALLER_URL` in
 | `--key` | yes | Naraya API key (`sk-nry-…`), stored as `NARAYA_API_KEY`. |
 | `--model` | yes | Default model alias Hermes loads first. |
 | `--models` | no | Comma list of selected aliases (reference comment only; all router aliases are reachable). |
-| `--tg-token` | yes | Telegram bot token from @BotFather. |
-| `--tg-users` | yes | Comma-separated numeric Telegram user id(s). |
+| `--tg-token` | fresh only | Telegram bot token from @BotFather. |
+| `--tg-users` | fresh only | Comma-separated numeric Telegram user id(s). |
 | `--base-url` | no | Override the router base URL (default `https://router.naraya.ai/v1`). |
+| `--skip-install` | no | Alias `--reconfigure`. Hermes already installed: only swap model + key and restart; deps/install + Telegram are skipped and existing `.env` Telegram lines are preserved. |
 
 Run with no flags on a TTY to be prompted (secrets read silently).
+
+### Reconfigure an existing agent
+
+```
+curl -fsSL https://raw.githubusercontent.com/naraya-ai/hermes-installer/v1/install.sh \
+  | sudo bash -s -- --skip-install \
+    --key sk-nry-XXXX --model <default-alias> --models <a,b,c>
+```
+
+The `.env` is upserted key-by-key, so `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS`
+survive. Only `NARAYA_API_KEY` + `config.yaml` (provider/model) change.
 
 ## ⚠️ Verify before publishing
 

@@ -21,6 +21,12 @@
 #
 # Run bare (no flags) on a TTY to be prompted interactively.
 #
+# Already have Hermes? Add --skip-install (alias --reconfigure) to only swap the
+# model + API key and point it at the router. Telegram config is left untouched,
+# so --tg-token / --tg-users are not needed:
+#   curl -fsSL .../install.sh | sudo bash -s -- --skip-install \
+#     --key sk-nry-XXXX --model <default-alias> --models <a,b,c>
+#
 # ASSUMPTIONS (verify against the Hermes version you target):
 #   - `curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash`
 #     installs the `hermes` CLI onto PATH for the running user.
@@ -43,6 +49,7 @@ MODEL=""
 MODELS=""
 TG_TOKEN=""
 TG_USERS=""
+SKIP_INSTALL=""
 
 log()  { printf '\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m✓ %s\033[0m\n' "$*"; }
@@ -58,6 +65,7 @@ while [ $# -gt 0 ]; do
     --models)    MODELS="${2:-}"; shift 2 ;;
     --tg-token)  TG_TOKEN="${2:-}"; shift 2 ;;
     --tg-users)  TG_USERS="${2:-}"; shift 2 ;;
+    --skip-install|--reconfigure) SKIP_INSTALL=1; shift ;;
     -h|--help)
       grep -E '^#( |$)' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "Unknown argument: $1" ;;
@@ -79,13 +87,19 @@ prompt() { # prompt VAR "label" [silent]
 
 prompt KEY      "Naraya API key (sk-nry-…)" silent
 prompt MODEL    "Default model alias"
-prompt TG_TOKEN "Telegram bot token"       silent
-prompt TG_USERS "Allowed Telegram user id(s), comma-separated"
+# Telegram is only set up on a fresh install. In --skip-install (reconfigure)
+# mode we only swap the model/key and leave any existing Telegram config alone.
+if [ -z "$SKIP_INSTALL" ]; then
+  prompt TG_TOKEN "Telegram bot token"       silent
+  prompt TG_USERS "Allowed Telegram user id(s), comma-separated"
+fi
 
-[ -n "$KEY" ]      || die "API key is required."
-[ -n "$MODEL" ]    || die "Default model is required."
-[ -n "$TG_TOKEN" ] || die "Telegram bot token is required."
-[ -n "$TG_USERS" ] || die "At least one Telegram user id is required."
+[ -n "$KEY" ]   || die "API key is required."
+[ -n "$MODEL" ] || die "Default model is required."
+if [ -z "$SKIP_INSTALL" ]; then
+  [ -n "$TG_TOKEN" ] || die "Telegram bot token is required."
+  [ -n "$TG_USERS" ] || die "At least one Telegram user id is required."
+fi
 case "$KEY" in sk-nry-*) ;; *) warn "API key does not start with sk-nry- — continuing anyway." ;; esac
 
 # ---- privileges + platform -----------------------------------------
@@ -106,30 +120,35 @@ run_as() { # run a command as the target (non-root) user with their PATH
   fi
 }
 
-# ---- dependencies --------------------------------------------------
-log "Installing base dependencies (curl, git, python)…"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq curl git ca-certificates python3 python3-venv python3-pip >/dev/null
-
-# Hermes needs Python >= 3.11. Ubuntu 22.04 ships 3.10 → pull deadsnakes.
-PYV="$(python3 -c 'import sys;print(sys.version_info[0]*100+sys.version_info[1])' 2>/dev/null || echo 0)"
-if [ "$PYV" -lt 311 ]; then
-  warn "Python < 3.11 detected; adding deadsnakes for python3.11…"
-  apt-get install -y -qq software-properties-common >/dev/null
-  add-apt-repository -y ppa:deadsnakes/ppa >/dev/null 2>&1 || warn "Could not add deadsnakes PPA (Debian?). Hermes install may fail if Python < 3.11."
-  apt-get update -qq
-  apt-get install -y -qq python3.11 python3.11-venv >/dev/null 2>&1 || warn "python3.11 install failed; continuing."
-fi
-
-# ---- install Hermes ------------------------------------------------
-if run_as 'command -v hermes >/dev/null 2>&1'; then
-  ok "Hermes already installed."
+# ---- dependencies + Hermes (skipped when reconfiguring) ------------
+if [ -n "$SKIP_INSTALL" ]; then
+  log "Reconfigure mode: skipping dependency + Hermes install."
+  run_as 'command -v hermes >/dev/null 2>&1' \
+    || die "Hermes is not installed for $TARGET_USER. Drop --skip-install to install it."
 else
-  log "Installing Hermes agent…"
-  run_as 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash'
+  log "Installing base dependencies (curl, git, python)…"
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq curl git ca-certificates python3 python3-venv python3-pip >/dev/null
+
+  # Hermes needs Python >= 3.11. Ubuntu 22.04 ships 3.10 → pull deadsnakes.
+  PYV="$(python3 -c 'import sys;print(sys.version_info[0]*100+sys.version_info[1])' 2>/dev/null || echo 0)"
+  if [ "$PYV" -lt 311 ]; then
+    warn "Python < 3.11 detected; adding deadsnakes for python3.11…"
+    apt-get install -y -qq software-properties-common >/dev/null
+    add-apt-repository -y ppa:deadsnakes/ppa >/dev/null 2>&1 || warn "Could not add deadsnakes PPA (Debian?). Hermes install may fail if Python < 3.11."
+    apt-get update -qq
+    apt-get install -y -qq python3.11 python3.11-venv >/dev/null 2>&1 || warn "python3.11 install failed; continuing."
+  fi
+
+  if run_as 'command -v hermes >/dev/null 2>&1'; then
+    ok "Hermes already installed."
+  else
+    log "Installing Hermes agent…"
+    run_as 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash'
+  fi
+  run_as 'command -v hermes >/dev/null 2>&1' || die "Hermes CLI not on PATH after install. Open a new shell or check ~/.local/bin."
 fi
-run_as 'command -v hermes >/dev/null 2>&1' || die "Hermes CLI not on PATH after install. Open a new shell or check ~/.local/bin."
 
 # ---- write configuration ------------------------------------------
 log "Writing configuration to $HERMES_DIR…"
@@ -153,23 +172,37 @@ model:
 #   ${MODELS_COMMENT}
 YAML
 
-# Secrets live only in .env, locked down to the owner.
+# Secrets live only in .env. set_env upserts one KEY=VALUE, preserving any other
+# lines — so reconfigure mode swaps the API key without wiping Telegram config.
+ENV_FILE="$HERMES_DIR/.env"
 umask 077
-cat > "$HERMES_DIR/.env" <<ENV
-${KEY_ENV}=${KEY}
-TELEGRAM_BOT_TOKEN=${TG_TOKEN}
-TELEGRAM_ALLOWED_USERS=${TG_USERS}
-ENV
-chmod 600 "$HERMES_DIR/.env"
+touch "$ENV_FILE"
+set_env() { # set_env NAME VALUE
+  local name="$1" value="$2" tmp
+  tmp="$(mktemp)"
+  grep -v -E "^${name}=" "$ENV_FILE" 2>/dev/null > "$tmp" || true
+  printf '%s=%s\n' "$name" "$value" >> "$tmp"
+  mv "$tmp" "$ENV_FILE"
+}
+
+set_env "$KEY_ENV" "$KEY"
+if [ -n "$TG_TOKEN" ]; then set_env "TELEGRAM_BOT_TOKEN" "$TG_TOKEN"; fi
+if [ -n "$TG_USERS" ]; then set_env "TELEGRAM_ALLOWED_USERS" "$TG_USERS"; fi
+
+chmod 600 "$ENV_FILE"
 chown -R "$TARGET_USER":"$(id -gn "$TARGET_USER")" "$HERMES_DIR"
-ok "Config written. Secrets in $HERMES_DIR/.env (chmod 600)."
+ok "Config written. Secrets in $ENV_FILE (chmod 600)."
 
-# ---- install + start service --------------------------------------
-log "Installing the Hermes gateway systemd service…"
-run_as 'hermes gateway install --system' || warn "hermes gateway install --system returned non-zero; check Hermes version."
-
-systemctl daemon-reload 2>/dev/null || true
-systemctl enable --now "$SERVICE_NAME" 2>/dev/null || run_as 'hermes gateway start' || warn "Could not start via systemctl; started in foreground mode may be required."
+# ---- (re)start service --------------------------------------------
+if [ -n "$SKIP_INSTALL" ] && systemctl list-unit-files 2>/dev/null | grep -q "^${SERVICE_NAME}"; then
+  log "Restarting the Hermes gateway service…"
+  systemctl restart "$SERVICE_NAME" 2>/dev/null || run_as 'hermes gateway start' || warn "Could not restart $SERVICE_NAME."
+else
+  log "Installing the Hermes gateway systemd service…"
+  run_as 'hermes gateway install --system' || warn "hermes gateway install --system returned non-zero; check Hermes version."
+  systemctl daemon-reload 2>/dev/null || true
+  systemctl enable --now "$SERVICE_NAME" 2>/dev/null || run_as 'hermes gateway start' || warn "Could not start via systemctl; started in foreground mode may be required."
+fi
 
 # ---- health check --------------------------------------------------
 sleep 3
