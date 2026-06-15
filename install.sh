@@ -202,7 +202,13 @@ if [ -n "$SKIP_INSTALL" ] && systemctl list-unit-files 2>/dev/null | grep -q "^$
   systemctl restart "$SERVICE_NAME" 2>/dev/null || run_as 'hermes gateway start' || warn "Could not restart $SERVICE_NAME."
 else
   log "Installing the Hermes gateway systemd service…"
-  run_as 'hermes gateway install --system' || warn "hermes gateway install --system returned non-zero; check Hermes version."
+  # Hermes refuses --system as root unless --run-as-user is given (LXC/VPS root).
+  GW_INSTALL="hermes gateway install --system"
+  [ "$TARGET_USER" = "root" ] && GW_INSTALL="$GW_INSTALL --run-as-user root"
+  # The installer prompts "start now?" / "enable on boot?"; our stdin is the curl
+  # pipe (no TTY), so feed 'y' answers explicitly. printf (not `yes`) avoids a
+  # SIGPIPE that pipefail would misread as failure.
+  run_as "printf 'y\ny\ny\ny\n' | $GW_INSTALL" || warn "hermes gateway install --system returned non-zero; check Hermes version."
   systemctl daemon-reload 2>/dev/null || true
   systemctl enable --now "$SERVICE_NAME" 2>/dev/null || run_as 'hermes gateway start' || warn "Could not start via systemctl; started in foreground mode may be required."
 fi
