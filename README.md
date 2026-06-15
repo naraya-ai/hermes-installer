@@ -61,6 +61,10 @@ survive. Only `NARAYA_API_KEY` + `config.yaml` (provider/model) change.
 These were derived from the Hermes docs and **not** yet run against a live
 install. Confirm on a throwaway VPS, then tag `v1`:
 
+- Fully non-interactive: the official installer is invoked with
+  `--skip-setup --non-interactive --skip-browser`, so its provider wizard never
+  launches (we write `config.yaml` + `.env` ourselves). Confirm those flags are
+  still honored by the upstream installer.
 - The official installer puts `hermes` on the target user's PATH.
 - `hermes gateway install --system` creates a unit literally named
   `hermes-gateway` (adjust `SERVICE_NAME` if not).

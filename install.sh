@@ -144,8 +144,11 @@ else
   if run_as 'command -v hermes >/dev/null 2>&1'; then
     ok "Hermes already installed."
   else
-    log "Installing Hermes agent…"
-    run_as 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash'
+    log "Installing Hermes agent (non-interactive)…"
+    # --skip-setup + --non-interactive: never launch the provider wizard (we write
+    # config.yaml + .env ourselves). --skip-browser: no Playwright on a headless
+    # bot VPS. The upstream installer also auto-skips the wizard with no TTY.
+    run_as 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --skip-setup --non-interactive --skip-browser'
   fi
   run_as 'command -v hermes >/dev/null 2>&1' || die "Hermes CLI not on PATH after install. Open a new shell or check ~/.local/bin."
 fi
